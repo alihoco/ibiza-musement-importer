@@ -31,6 +31,7 @@ def pages(path, headers, query=""):
 
 def audit_ibiza(headers):
     import re
+    from urllib.parse import urlsplit, parse_qsl
     cities = list(pages("/cities", headers, "?coordinates=38.91,1.43&distance=65"))
     matches = [city for city in cities if re.search(r"ibiza|eivissa|formentera|sant antoni|santa eul", city.get("name", ""), re.I)]
     print(json.dumps({"ibiza_audit": "destinations", "cities": [(c["id"], c["name"]) for c in matches]}), flush=True)
@@ -48,20 +49,21 @@ def audit_ibiza(headers):
         price = product.get("retail_price") or product.get("price")
         url = product.get("url")
         print(json.dumps({"ibiza_audit": "product", "id": key, "title": title, "price": price, "has_url": bool(url)}), flush=True)
-    for key, _ in candidates[:3]:
+    for key, product in candidates:
+        if "ferry" in (product.get("title") or "").lower():
+            continue
+        stage = "detail"
         try:
             detail = request(f"/activities/{key}", headers)
-            from datetime import date, timedelta
-            start = date.today()
-            end = start + timedelta(days=180)
-            dates = request(f"/activities/{key}/dates?date_from={start}&date_to={end}", headers)
+            stage = "dates"
+            dates = request(f"/activities/{key}/dates", headers)
             if isinstance(dates, dict):
                 dates = dates.get("data", [])
             if isinstance(detail.get("data"), dict):
                 detail = detail["data"]
-            print(json.dumps({"ibiza_audit": "sample", "id": key, "detail_fields": sorted(detail), "dates_count": len(dates), "date_fields": sorted(dates[0]) if isinstance(dates, list) and dates and isinstance(dates[0], dict) else []}), flush=True)
+            print(json.dumps({"ibiza_audit": "sample", "id": key, "url_query_keys": [k for k, _ in parse_qsl(urlsplit(product.get("url") or "").query)], "first_date": dates[0].get("day") if dates and isinstance(dates[0], dict) else None, "detail_fields": sorted(detail), "dates_count": len(dates), "date_fields": sorted(dates[0]) if isinstance(dates, list) and dates and isinstance(dates[0], dict) else []}), flush=True)
         except HTTPError as error:
-            print(json.dumps({"ibiza_audit": "sample_error", "id": key, "http_status": error.code}), flush=True)
+            print(json.dumps({"ibiza_audit": "sample_error", "id": key, "stage": stage, "http_status": error.code}), flush=True)
 
 def check():
     credentials = {key: os.getenv("MUSEMENT_" + key.upper()) for key in ("client_id", "client_secret")}
