@@ -16,6 +16,47 @@ def request(path, headers, payload=None):
     with opener.open(Request(BASE + path, data=body, headers=headers), timeout=12) as response:
         return json.load(response)
 
+def pages(path, headers, query=""):
+    separator = "&" if query else "?"
+    for offset in range(0, 1000, 100):
+        rows = request(f"{path}{query}{separator}limit=100&offset={offset}", headers)
+        if not isinstance(rows, list):
+            raise ValueError("Expected catalogue list")
+        yield from rows
+        if len(rows) < 100:
+            return
+    raise ValueError("Catalogue pagination limit reached")
+
+def audit_ibiza(headers):
+    import re
+    cities = list(pages("/cities", headers, "?coordinates=38.91,1.43&distance=65"))
+    matches = [city for city in cities if re.search(r"ibiza|eivissa|formentera|sant antoni|santa eul", city.get("name", ""), re.I)]
+    print(json.dumps({"ibiza_audit": "destinations", "cities": [(c["id"], c["name"]) for c in matches]}), flush=True)
+    products = {}
+    for city in matches:
+        for product in pages(f"/cities/{city['id']}/activities", headers):
+            key = product.get("uuid") or product.get("id")
+            if key:
+                products[key] = product
+    pattern = r"boat|charter|yacht|jet.?ski|catamaran|cruise|sailing|ferry|snorkel|speedboat"
+    candidates = [(key, p) for key, p in products.items() if re.search(pattern, p.get("title") or p.get("name") or "", re.I)]
+    print(json.dumps({"ibiza_audit": "inventory", "unique": len(products), "candidates": len(candidates)}), flush=True)
+    for key, product in candidates:
+        title = product.get("title") or product.get("name")
+        price = product.get("retail_price") or product.get("price")
+        url = product.get("url")
+        print(json.dumps({"ibiza_audit": "product", "id": key, "title": title, "price": price, "has_url": bool(url)}), flush=True)
+    for key, _ in candidates[:3]:
+        try:
+            detail = request(f"/activities/{key}", headers)
+            from datetime import date, timedelta
+            start = date.today()
+            end = start + timedelta(days=180)
+            dates = request(f"/activities/{key}/dates?date_from={start}&date_to={end}", headers)
+            print(json.dumps({"ibiza_audit": "sample", "id": key, "detail_fields": sorted(detail), "dates_count": len(dates), "date_fields": sorted(dates[0]) if isinstance(dates, list) and dates and isinstance(dates[0], dict) else []}), flush=True)
+        except HTTPError as error:
+            print(json.dumps({"ibiza_audit": "sample_error", "id": key, "http_status": error.code}), flush=True)
+
 def check():
     credentials = {key: os.getenv("MUSEMENT_" + key.upper()) for key in ("client_id", "client_secret")}
     application = os.getenv("MUSEMENT_APPLICATION")
@@ -26,7 +67,7 @@ def check():
     try:
         token = request("/login", headers, {**credentials, "grant_type": "client_credentials"})["access_token"]
         stage = "catalogue"
-        request("/cities?limit=1", {**headers, "Authorization": "Bearer " + token})
+        audit_ibiza({**headers, "Authorization": "Bearer " + token, "X-Musement-Currency": "GBP", "Accept-Language": "en-GB"})
         return {"status": "catalogue_access_verified"}
     except HTTPError as error:
         return {"status": "upstream_error", "stage": stage, "http_status": error.code}
@@ -43,5 +84,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 if __name__ == "__main__":
-    print(json.dumps(check()), flush=True)
+    from threading import Thread
+    Thread(target=lambda: print(json.dumps(check()), flush=True), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", int(os.getenv("PORT", "10000"))), Handler).serve_forever()
