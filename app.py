@@ -20,6 +20,8 @@ def pages(path, headers, query=""):
     separator = "&" if query else "?"
     for offset in range(0, 1000, 100):
         rows = request(f"{path}{query}{separator}limit=100&offset={offset}", headers)
+        if isinstance(rows, dict):
+            rows = rows.get("data")
         if not isinstance(rows, list):
             raise ValueError("Expected catalogue list")
         yield from rows
@@ -53,6 +55,10 @@ def audit_ibiza(headers):
             start = date.today()
             end = start + timedelta(days=180)
             dates = request(f"/activities/{key}/dates?date_from={start}&date_to={end}", headers)
+            if isinstance(dates, dict):
+                dates = dates.get("data", [])
+            if isinstance(detail.get("data"), dict):
+                detail = detail["data"]
             print(json.dumps({"ibiza_audit": "sample", "id": key, "detail_fields": sorted(detail), "dates_count": len(dates), "date_fields": sorted(dates[0]) if isinstance(dates, list) and dates and isinstance(dates[0], dict) else []}), flush=True)
         except HTTPError as error:
             print(json.dumps({"ibiza_audit": "sample_error", "id": key, "http_status": error.code}), flush=True)
