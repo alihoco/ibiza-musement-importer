@@ -31,7 +31,7 @@ def pages(path, headers, query=""):
 
 def audit_ibiza(headers):
     import re
-    from urllib.parse import urlsplit, parse_qsl
+    from urllib.parse import urlsplit, parse_qsl, urlencode
     cities = list(pages("/cities", headers, "?coordinates=38.91,1.43&distance=65"))
     matches = [city for city in cities if re.search(r"ibiza|eivissa|formentera|sant antoni|santa eul", city.get("name", ""), re.I)]
     print(json.dumps({"ibiza_audit": "destinations", "cities": [(c["id"], c["name"]) for c in matches]}), flush=True)
@@ -55,12 +55,23 @@ def audit_ibiza(headers):
         stage = "detail"
         try:
             detail = request(f"/activities/{key}", headers)
-            stage = "dates"
-            dates = request(f"/activities/{key}/dates", headers)
-            if isinstance(dates, dict):
-                dates = dates.get("data", [])
             if isinstance(detail.get("data"), dict):
                 detail = detail["data"]
+            query = ""
+            if "tours-and-activities-with-pickup" in (detail.get("order_box_elements") or []):
+                stage = "pickups"
+                pickups = request(f"/activities/{key}/pickups", headers)
+                if isinstance(pickups, dict):
+                    pickups = pickups.get("data", [])
+                pickup = next((p["uuid"] for p in pickups if p.get("uuid")), None)
+                if not pickup:
+                    print(json.dumps({"ibiza_audit": "no_pickups", "id": key}), flush=True)
+                    continue
+                query = "?" + urlencode({"pickup": pickup})
+            stage = "dates"
+            dates = request(f"/activities/{key}/dates{query}", headers)
+            if isinstance(dates, dict):
+                dates = dates.get("data", [])
             print(json.dumps({"ibiza_audit": "sample", "id": key, "url_query_keys": [k for k, _ in parse_qsl(urlsplit(product.get("url") or "").query)], "first_date": dates[0].get("day") if dates and isinstance(dates[0], dict) else None, "detail_fields": sorted(detail), "dates_count": len(dates), "date_fields": sorted(dates[0]) if isinstance(dates, list) and dates and isinstance(dates[0], dict) else []}), flush=True)
         except HTTPError as error:
             print(json.dumps({"ibiza_audit": "sample_error", "id": key, "stage": stage, "http_status": error.code}), flush=True)
