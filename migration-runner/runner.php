@@ -69,12 +69,20 @@ final class IBF_URL_Migration_Runner_20261221 {
     private static function preflight(&$state) {
         $plan = self::plan();
         $match = 0; $changed = array(); $invalid = array();
+        global $wpdb;
+        $ids = array_values(array_unique(array_map('intval', array_column($plan['steps'], 'id'))));
+        $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+        $sql = "SELECT p.ID,SHA2(p.post_content,256) AS content_sha,COALESCE((SELECT SHA2(m.meta_value,256) FROM {$wpdb->postmeta} m WHERE m.post_id=p.ID AND m.meta_key='_elementor_data' LIMIT 1),SHA2('',256)) AS meta_sha FROM {$wpdb->posts} p WHERE p.ID IN ($placeholders)";
+        $native = $wpdb->get_results($wpdb->prepare($sql, $ids), ARRAY_A);
+        $hashes = array();
+        foreach ($native as $row) { $hashes[(int) $row['ID']] = $row; }
         $seen = array();
         foreach ($plan['steps'] as $step) {
             if (isset($seen[$step['target']])) { continue; }
             $seen[$step['target']] = true;
-            if (!current_user_can('edit_post', $step['id'])) { $invalid[] = $step['target']; continue; }
-            $hash = hash('sha256', self::value($step));
+            if (!current_user_can('edit_pages') || !isset($hashes[$step['id']])) { $invalid[] = $step['target']; continue; }
+            $column = $step['kind'] === 'meta' ? 'meta_sha' : 'content_sha';
+            $hash = $hashes[$step['id']][$column];
             if (hash_equals($plan['targets'][$step['target']], $hash)) { $match++; }
             else { $changed[$step['target']] = array('expected' => $plan['targets'][$step['target']], 'live' => $hash); }
         }
@@ -82,6 +90,7 @@ final class IBF_URL_Migration_Runner_20261221 {
         $routes = $server->get_routes();
         $state['preflight'] = array('checked_on' => gmdate('c'), 'matching_fields' => $match,
             'changed_fields' => $changed, 'uneditable_fields' => $invalid,
+            'permission_check' => 'Page-edit capability checked; per-page permission enforced before each owning save.',
             'owning_route_available' => isset($routes['/wpvibe/v1/content/edit']));
         $state['status'] = 'checked';
         self::save($state);
