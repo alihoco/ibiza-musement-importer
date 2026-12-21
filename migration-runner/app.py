@@ -183,7 +183,7 @@ def stage_editorial(data):
         with client.open_sftp() as sftp:
             directory = remote_directory(sftp)
             put_reviewed_file(sftp, directory + '/editorial-plan-v1.php', plan_php)
-            put_reviewed_file(sftp, directory + '/editorial-v1.php', (APP_ROOT / 'editorial-v1.php').read_bytes())
+            put_reviewed_file(sftp, directory + '/editorial-v2.php', (APP_ROOT / 'editorial-v2.php').read_bytes())
         return {'staged': True, 'reviewed_pages': 503, 'plan_sha256': EDITORIAL_SHA256}
     finally:
         client.close()
@@ -196,7 +196,7 @@ def run_operation(operation):
     try:
         with client.open_sftp() as sftp:
             directory = remote_directory(sftp)
-        filename = '/editorial-v1.php' if operation in EDITORIAL_OPERATIONS else ('/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php')
+        filename = '/editorial-v2.php' if operation in EDITORIAL_OPERATIONS else ('/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php')
         output = command(client, wp_arguments() + ['eval-file', directory + filename, operation])
         lines = [line for line in output.splitlines() if line.startswith('{')]
         if not lines:
