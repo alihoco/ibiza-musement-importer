@@ -18,7 +18,7 @@ APP_ROOT = Path(__file__).resolve().parent
 PLAN_SHA256 = '2a2edd685a7044bb5268101d3d55a9118a83c6d1f1eead865a2d94ecbfba1b6b'
 MAX_BODY = 8 * 1024 * 1024
 OPERATIONS = {'status', 'preflight', 'apply', 'reconcile-status', 'reconcile-preflight', 'reconcile-apply', 'url-scan'}
-EDITORIAL_SHA256 = '710d7db370172cf45287973ff1cb6b686b1cb4f76a0dd4819140de52fc17f369'
+EDITORIAL_SHA256 = 'e6e3189d8a0cfef7ec87ab14db1c6b8804a3433333b101ed3a8ed8b2b0b18097'
 EDITORIAL_OPERATIONS = {'editorial-status','editorial-preflight','metadata-apply','editorial-render-before','editorial-release','editorial-render-after','editorial-finalise'}
 RECONCILE_SHA256 = 'a4286cf78bc07d3daef41defc25009153bd68b0672de558c6dbe0b07621e5db8'
 JOB_DIRECTORY = '.ibf-url-migration-20261221'
@@ -182,8 +182,8 @@ def stage_editorial(data):
     try:
         with client.open_sftp() as sftp:
             directory = remote_directory(sftp)
-            put_reviewed_file(sftp, directory + '/editorial-plan-v1.php', plan_php)
-            put_reviewed_file(sftp, directory + '/editorial-v2.php', (APP_ROOT / 'editorial-v2.php').read_bytes())
+            put_reviewed_file(sftp, directory + '/editorial-plan-v3.php', plan_php)
+            put_reviewed_file(sftp, directory + '/editorial-v3.php', (APP_ROOT / 'editorial-v3.php').read_bytes())
         return {'staged': True, 'reviewed_pages': 503, 'plan_sha256': EDITORIAL_SHA256}
     finally:
         client.close()
@@ -196,7 +196,7 @@ def run_operation(operation):
     try:
         with client.open_sftp() as sftp:
             directory = remote_directory(sftp)
-        filename = '/editorial-v2.php' if operation in EDITORIAL_OPERATIONS else ('/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php')
+        filename = '/editorial-v3.php' if operation in EDITORIAL_OPERATIONS else ('/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php')
         output = command(client, wp_arguments() + ['eval-file', directory + filename, operation])
         lines = [line for line in output.splitlines() if line.startswith('{')]
         if not lines:
