@@ -1,0 +1,13 @@
+# Temporary Ibiza migration runner
+
+This authenticated HTTP service relays a fixed, reviewed WordPress migration queue over SSH. The public health endpoint exposes no job or connection data. Operational endpoints require a bearer token. The service accepts no arbitrary shell command, host, path, PHP program or replacement queue from API requests.
+
+The source contains generic code and a queue digest. SSH credentials and the actual page-edit payloads are not source files. Runtime configuration supplies the target host/user, pinned host fingerprint, SSH key, WordPress path/user and control token. Secrets must be stored in Render's environment, never this repository.
+
+Deploy initially with the control token and SSH host/port only. `/probe` performs an SSH handshake without authentication and returns the server fingerprint. Do not transfer a private key until reachability has been confirmed and the user has approved Render receiving the credential for this task.
+
+After host pinning and authorised configuration, `/inspect` confirms the remote WordPress home and version. `/stage` accepts only the prepared queue whose SHA-256 digest is embedded in the source and stages the guarded PHP files in a private directory outside the web root. `/preflight`, `/apply` and `/status` invoke the actual WordPress CLI as the authorised WordPress user. Each save goes through the existing owning REST route and verifies the exact before/after value. Changed fields stop or defer for reconciliation. Native receipts permit recovery after an uncertain request. The root manifest retains incomplete status and the generation block. Indexing flags, supplier holds, publication statuses and slugs are not changed by this runner.
+
+The remote runner rejects a stale starting manifest or unexpected source plan. An interrupted or failed operation must be reconciled through receipts and actual field hashes before any repeat. Do not run another migration writer concurrently. The original 1,396 steps and source hashes were validated locally, including JSON parsing after all 913 Elementor steps. PHP source was checked with a PHP 8.2 parser; deployment must still pass the read-only remote checks before a live save.
+
+This is temporary infrastructure. Completion still requires the outstanding field reconciliation, editorial indexing review, public redirects/query checks, rendered canonical/robots/booking/image/schema checks and confirmed Search Console submission. It does not promise Google indexing. Suspend the temporary service and remove its SSH credential from the Render environment after its authorised work is complete.
