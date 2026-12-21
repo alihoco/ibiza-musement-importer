@@ -146,26 +146,6 @@ def stage(data):
         client.close()
 
 
-def audit():
-    client = connect()
-    try:
-        with client.open_sftp() as sftp:
-            directory = remote_directory(sftp)
-            put_reviewed_file(sftp, directory + '/audit.php', (APP_ROOT / 'audit.php').read_bytes())
-        output = command(client, wp_arguments() + ['eval-file', directory + '/audit.php'])
-        receipt = json.loads([line for line in output.splitlines() if line.startswith('{')][-1])
-        if not receipt.get('success'):
-            raise RuntimeError('Evidence export failed.')
-        with client.open_sftp() as sftp:
-            with sftp.open(directory + '/audit-native.jsonl.gz', 'rb') as source:
-                snapshot = source.read(48 * 1024 * 1024)
-        if not hmac.compare_digest(hashlib.sha256(snapshot).hexdigest(), receipt['sha256']):
-            raise RuntimeError('Evidence transfer did not match the native export.')
-        return {'success': True, 'receipt': receipt, 'snapshot_gzip_base64': base64.b64encode(snapshot).decode()}
-    finally:
-        client.close()
-
-
 def run_operation(operation):
     if operation not in OPERATIONS:
         raise ValueError('Unsupported operation.')
@@ -205,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(token) < 32 or not hmac.compare_digest(supplied, 'Bearer ' + token):
             self.reply(403, {'error': 'Not authorised'})
             return
-        if self.path not in {'/probe', '/inspect', '/stage', '/status', '/preflight', '/apply', '/audit'}:
+        if self.path not in {'/probe', '/inspect', '/stage', '/status', '/preflight', '/apply'}:
             self.reply(404, {'error': 'Not found'})
             return
         if not JOB_LOCK.acquire(blocking=False):
@@ -222,8 +202,6 @@ class Handler(BaseHTTPRequestHandler):
                 result = inspect()
             elif self.path == '/stage':
                 result = stage(data)
-            elif self.path == '/audit':
-                result = audit()
             else:
                 result = run_operation(self.path.lstrip('/'))
             self.reply(200, result)
