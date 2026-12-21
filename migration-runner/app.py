@@ -18,6 +18,8 @@ APP_ROOT = Path(__file__).resolve().parent
 PLAN_SHA256 = '2a2edd685a7044bb5268101d3d55a9118a83c6d1f1eead865a2d94ecbfba1b6b'
 MAX_BODY = 8 * 1024 * 1024
 OPERATIONS = {'status', 'preflight', 'apply', 'reconcile-status', 'reconcile-preflight', 'reconcile-apply', 'url-scan'}
+EDITORIAL_SHA256 = '710d7db370172cf45287973ff1cb6b686b1cb4f76a0dd4819140de52fc17f369'
+EDITORIAL_OPERATIONS = {'editorial-status','editorial-preflight','metadata-apply','editorial-render-before','editorial-release','editorial-render-after','editorial-finalise'}
 RECONCILE_SHA256 = 'a4286cf78bc07d3daef41defc25009153bd68b0672de558c6dbe0b07621e5db8'
 JOB_DIRECTORY = '.ibf-url-migration-20261221'
 JOB_LOCK = threading.Lock()
@@ -167,14 +169,34 @@ def stage_reconciliation(data):
         client.close()
 
 
+def stage_editorial(data):
+    plan = data.get('plan')
+    encoded = json.dumps(plan, ensure_ascii=False, separators=(',', ':')).encode()
+    if not hmac.compare_digest(hashlib.sha256(encoded).hexdigest(), EDITORIAL_SHA256):
+        raise ValueError('Editorial scope does not match the reviewed whitelist and metadata.')
+    if plan.get('site_host') != 'ibizaboatfinder.com' or len(plan.get('rows', [])) != 503:
+        raise ValueError('Unexpected editorial scope.')
+    plan_php = ("<?php\nif (!defined('ABSPATH')) { exit; }\nreturn json_decode(base64_decode('" +
+                base64.b64encode(encoded).decode() + "'), true);\n").encode()
+    client = connect()
+    try:
+        with client.open_sftp() as sftp:
+            directory = remote_directory(sftp)
+            put_reviewed_file(sftp, directory + '/editorial-plan-v1.php', plan_php)
+            put_reviewed_file(sftp, directory + '/editorial-v1.php', (APP_ROOT / 'editorial-v1.php').read_bytes())
+        return {'staged': True, 'reviewed_pages': 503, 'plan_sha256': EDITORIAL_SHA256}
+    finally:
+        client.close()
+
+
 def run_operation(operation):
-    if operation not in OPERATIONS:
+    if operation not in OPERATIONS | EDITORIAL_OPERATIONS:
         raise ValueError('Unsupported operation.')
     client = connect()
     try:
         with client.open_sftp() as sftp:
             directory = remote_directory(sftp)
-        filename = '/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php'
+        filename = '/editorial-v1.php' if operation in EDITORIAL_OPERATIONS else ('/reconcile-v2.php' if operation.startswith('reconcile-') or operation == 'url-scan' else '/runner.php')
         output = command(client, wp_arguments() + ['eval-file', directory + filename, operation])
         lines = [line for line in output.splitlines() if line.startswith('{')]
         if not lines:
@@ -207,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(token) < 32 or not hmac.compare_digest(supplied, 'Bearer ' + token):
             self.reply(403, {'error': 'Not authorised'})
             return
-        if self.path not in {'/probe', '/inspect', '/stage', '/status', '/preflight', '/apply', '/reconcile-stage', '/reconcile-status', '/reconcile-preflight', '/reconcile-apply', '/url-scan'}:
+        if self.path not in {'/editorial-stage', *('/' + operation for operation in EDITORIAL_OPERATIONS), '/probe', '/inspect', '/stage', '/status', '/preflight', '/apply', '/reconcile-stage', '/reconcile-status', '/reconcile-preflight', '/reconcile-apply', '/url-scan'}:
             self.reply(404, {'error': 'Not found'})
             return
         if not JOB_LOCK.acquire(blocking=False):
@@ -226,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = stage(data)
             elif self.path == '/reconcile-stage':
                 result = stage_reconciliation(data)
+            elif self.path == '/editorial-stage':
+                result = stage_editorial(data)
             else:
                 result = run_operation(self.path.lstrip('/'))
             self.reply(200, result)
